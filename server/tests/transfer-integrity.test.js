@@ -133,3 +133,32 @@ test('fast path is excluded for restricted messages and sources', async t => {
   assert.equal(b.size, data.length);
   assert.equal(calls, 2);
 });
+
+test('production reupload blocks protected sources before reading messages', async t => {
+  const { run } = fixture(t);
+  const j = job();
+  const client = makeClient(false);
+  client.getEntity = async id => ({ id, className: 'Channel', noforwards: true });
+  client.iterMessages = async function* () { throw new Error('must not read protected source'); };
+  await run(j, { client });
+  assert.equal(j.status, 'blocked');
+  assert.match(j.error, /protected content/);
+  assert.equal(j.cursor, 0);
+  assert.equal(j.uploaded, 0);
+});
+test('production reupload skips protected individual messages', async t => {
+  const { run } = fixture(t);
+  const j = job();
+  const client = makeClient(false);
+  client.iterMessages = async function* () {
+    yield { ...media(1, 8), noforwards: true };
+    yield media(3, 8);
+  };
+  let downloads = 0;
+  client.downloadMedia = async () => { downloads++; return Buffer.alloc(8); };
+  await run(j, { client });
+  assert.equal(j.status, 'completed');
+  assert.equal(j.skipped, 1);
+  assert.equal(j.uploaded, 1);
+  assert.equal(downloads, 1);
+});
