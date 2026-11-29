@@ -3,8 +3,8 @@
  *
  * Modes:
  *   forward  — batch forwardMessages (fastest for unrestricted chats)
- *   reupload — download + re-upload pipeline (works for restricted content
- *              the logged-in user can view; preserves captions/entities)
+ *   reupload — authorized unrestricted download + re-upload pipeline
+ *              (preserves captions/entities)
  *
  * Speed phases (reupload):
  *   1. Parallel downloads (PARALLEL_FILES) with DC warm-up
@@ -414,8 +414,8 @@ async function runForward(j, session) {
   }
   const dst = await c.getInputEntity(target);
 
-  if (src.noforwards && !j.forceReupload) {
-    throw new Error('Source has protected content — enable Re-upload mode');
+  if (src.noforwards) {
+    throw new Error('Source has protected content; ask the owner for an authorized copy');
   }
 
   if (j.end === null) {
@@ -497,6 +497,7 @@ async function runReupload(j, session) {
   const c = session.client;
   await c.getDialogs({ limit: 150 });
   const src = await c.getEntity(peer(j.source));
+  if (src.noforwards) throw new Error('Source has protected content; ask the owner for an authorized copy');
   const target = await c.getEntity(peer(j.destination));
   if (String(src.id) === String(target.id) && src.className === target.className) {
     throw new Error('Source and destination must differ');
@@ -515,7 +516,7 @@ async function runReupload(j, session) {
   let scanned = 0;
   async function prepare(m) {
     if (j.status !== 'running') throw new Error('Job paused or cancelled');
-    if (m.className !== 'Message' || !j.types.includes(kind(m))) {
+    if (m.className !== 'Message' || m.noforwards || !j.types.includes(kind(m))) {
       return { skip: true, msgId: m.id };
     }
     if (!m.media?.document && !m.media?.photo) {
